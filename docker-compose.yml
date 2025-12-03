@@ -1,28 +1,4 @@
 version: "3.8"
-#NOTES For Final
-#Replace all hard coded values in environment with .env "key=value" values
-#.env will inject the correct value where ${key} is found
-#therefore if .env says "foo=bar" then in the compose file "${foo}" will be replaced with "bar"
-#
-#it looks like i basically need a key=value pair for everything in environment with the possible exception of DB_HOST
-#
-#create a github repo for this compose file and recreate this stack by pulling from the repository 
-#
-#Updates are as easy as pinning to latest and checking the option to repull and redeploy when updating the stack
-#
-#Security is handled via ipAllowlists on the reverse proxy, which disallows access to any management dashboards including portainer
-#Be sure to mention how despite the fact that the reverse proxy effectively disallows connecting to any back end service by public ip address alone
-#It can still easily be tricked into allowing access to backend services if an attacker uses there own malicious dns record
-#
-#Security is achived by using a Firewall, which relies on IPTables via UFW to disallow all incoming traffic excpt for ports 80, 443, and 22 
-#Only the reverse proxy container Traefik is allowed to listen to HTTP and HTTPS ports
-#Additionally the ssh port 22 is protected with fail2ban, and is hardened by disabling password logins and only accepts public private key authentication
-#using ed25519 keys with passphrases
-#
-#Backups for the stack are handled using version control. essentially none of this applications data is worth backing up because it is all easily replacble.
-#So the only thing worth saving is this docker compose file. and potentially also the API keys for external services which ar kept in a securely stored environment file.
-
-
 volumes:
   mysql_data:
   romm_resources:
