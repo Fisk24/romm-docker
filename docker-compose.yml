@@ -1,0 +1,103 @@
+version: "3.8"
+#NOTES For Final
+#Replace all hard coded values in environment with .env "key=value" values
+#.env will inject the correct value where ${key} is found
+#therefore if .env says "foo=bar" then in the compose file "${foo}" will be replaced with "bar"
+#
+#it looks like i basically need a key=value pair for everything in environment with the possible exception of DB_HOST
+#
+#create a github repo for this compose file and recreate this stack by pulling from the repository 
+#
+#Updates are as easy as pinning to latest and checking the option to repull and redeploy when updating the stack
+#
+#Security is handled via ipAllowlists on the reverse proxy, which disallows access to any management dashboards including portainer
+#Be sure to mention how despite the fact that the reverse proxy effectively disallows connecting to any back end service by public ip address alone
+#It can still easily be tricked into allowing access to backend services if an attacker uses there own malicious dns record
+#
+#Security is achived by using a Firewall, which relies on IPTables via UFW to disallow all incoming traffic excpt for ports 80, 443, and 22 
+#Only the reverse proxy container Traefik is allowed to listen to HTTP and HTTPS ports
+#Additionally the ssh port 22 is protected with fail2ban, and is hardened by disabling password logins and only accepts public private key authentication
+#using ed25519 keys with passphrases
+#
+#Backups for the stack are handled using version control. essentially none of this applications data is worth backing up because it is all easily replacble.
+#So the only thing worth saving is this docker compose file. and potentially also the API keys for external services which ar kept in a securely stored environment file.
+
+
+volumes:
+  mysql_data:
+  romm_resources:
+  romm_redis_data:
+
+services:
+  romm:
+    image: rommapp/romm:latest
+    container_name: romm
+    restart: unless-stopped
+    env_file: ./stack.env
+    environment:
+      - DB_HOST=romm-db
+      - DB_NAME=${DB_NAME} # Should match MARIADB_DATABASE in mariadb
+      - DB_USER=${DB_USER} # Should match MARIADB_USER in mariadb
+      - DB_PASSWD=${DB_PASSWD} # Should match MARIADB_PASSWORD in mariadb
+      - ROMM_AUTH_SECRET_KEY=${ROMM_AUTH_SECRET_KEY} # Generate a key with `openssl rand -hex 32`
+      - IGDB_CLIENT_ID=${IGDB_CLIENT_ID} # These are the recommended metadata providers
+      - IGDB_CLIENT_SECRET=${IGDB_CLIENT_SECRET} # https://docs.romm.app/latest/Getting-Started/Metadata-Providers/#screenscraper
+      - RETROACHIEVEMENTS_API_KEY=${RETROACHIEVEMENTS_API_KEY} # https://docs.romm.app/latest/Getting-Started/Metadata-Providers/#retroachievements
+      - STEAMGRIDDB_API_KEY=${STEAMGRIDDB_API_KEY} # https://docs.romm.app/latest/Getting-Started/Metadata-Providers/#steamgriddb
+      - HASHEOUS_API_ENABLED=true # https://docs.romm.app/latest/Getting-Started/Metadata-Providers/#hasheous
+    volumes:
+      - romm_resources:/romm/resources # Resources fetched from IGDB (covers, screenshots, etc.)
+      - romm_redis_data:/redis-data # Cached data for background tasks
+      - /home/fisk/staging/romm/roms:/romm/library # Your game library. Check https://docs.romm.app/latest/Getting-Started/Folder-Structure/ for more details.
+      - /home/fisk/staging/romm/assets:/romm/assets # Uploaded saves, states, etc.
+      - /home/fisk/staging/romm/config:/romm/config # (Optional) Path where config.yml is stored
+    #ports:
+    #  - 80:8080
+    depends_on:
+      romm-db:
+        condition: service_healthy
+        #restart: true
+        #
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.romm.entrypoints=http"
+      - "traefik.http.routers.romm.rule=Host(`game.ratsnest.dev`)"
+      - "traefik.http.middlewares.romm-https-redirect.redirectscheme.scheme=https"
+      - "traefik.http.routers.romm.middlewares=romm-https-redirect"
+      - "traefik.http.routers.romm-secure.entrypoints=https"
+      - "traefik.http.routers.romm-secure.rule=Host(`game.ratsnest.dev`)"
+      - "traefik.http.routers.romm-secure.tls=true"
+      - "traefik.http.routers.romm-secure.service=romm"
+      - "traefik.http.services.romm.loadbalancer.server.port=8080"
+      - "traefik.http.services.romm.loadbalancer.server.scheme=http"
+    networks:
+      - proxy
+      - internal
+
+  romm-db:
+    image: mariadb:latest
+    container_name: romm-db
+    restart: unless-stopped
+    environment:
+      - MARIADB_ROOT_PASSWORD=${MARIADB_ROOT_PASSWORD} # Use a unique, secure password
+      - MARIADB_DATABASE=romm
+      - MARIADB_USER=romm-user
+      - MARIADB_PASSWORD=${DB_PASSWD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      #start_period: 30s
+      #start_interval: 10s
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - internal
+
+networks:
+  proxy:
+    external: true
+  internal:
+
